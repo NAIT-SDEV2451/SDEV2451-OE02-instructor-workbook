@@ -11,3 +11,9 @@ export async function fetchEvent(id) {
   if (!res.ok) throw new Error('Failed to fetch event.')
   return res.json()
 }
+
+export async function fetchOrganizerEvents() {
+  const res = await apiClient('/events/organizer/')
+  if (!res.ok) throw new Error('Failed to fetch organizer events.')
+  return res.json()
+}

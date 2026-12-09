@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -120,3 +122,91 @@ class EventTicketsTestCase(APITestCase):
         self.assertIn('tier', response.data['tickets'][0])
         self.assertEqual(response.data['tickets'][0]['tier']['name'], 'General Admission')
         self.assertIn('total_price', response.data)
+
+
+class OrganizerEventsTestCase(APITestCase):
+    url = '/api/v1/events/organizer/'
+
+    def setUp(self):
+        self.organizer = User.objects.create_user(
+            username='organizer_a',
+            password='testpass123',
+            role='event_organizer',
+        )
+        self.other_organizer = User.objects.create_user(
+            username='organizer_b',
+            password='testpass123',
+            role='event_organizer',
+        )
+        self.attendee = User.objects.create_user(
+            username='attendee',
+            password='testpass123',
+            role='user',
+        )
+        venue = Venue.objects.create(
+            name='Test Venue',
+            address='123 Test St',
+            owner=self.organizer,
+        )
+        now = timezone.now()
+
+        self.sold_event = Event.objects.create(
+            name='Sold Event',
+            date_time=now,
+            venue=venue,
+            organizer=self.organizer,
+        )
+        general = TicketTier.objects.create(
+            name='General', price='25.00', event=self.sold_event
+        )
+        vip = TicketTier.objects.create(
+            name='VIP', price='40.00', event=self.sold_event
+        )
+        self.unsold_event = Event.objects.create(
+            name='Unsold Event',
+            date_time=now + timedelta(days=1),
+            venue=venue,
+            organizer=self.organizer,
+        )
+        TicketTier.objects.create(
+            name='General', price='30.00', event=self.unsold_event
+        )
+        other_event = Event.objects.create(
+            name='Other Organizer Event',
+            date_time=now,
+            venue=venue,
+            organizer=self.other_organizer,
+        )
+        other_tier = TicketTier.objects.create(
+            name='General', price='99.00', event=other_event
+        )
+
+        tickets = [
+            Ticket.objects.create(tier=general),
+            Ticket.objects.create(tier=general),
+            Ticket.objects.create(tier=vip),
+            Ticket.objects.create(tier=other_tier),
+        ]
+        order = Order.objects.create(customer=self.attendee)
+        order.tickets.set(tickets)
+
+    def test_organizer_sees_only_own_events_with_sales(self):
+        self.client.force_authenticate(user=self.organizer)
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [event['name'] for event in response.data],
+            ['Sold Event', 'Unsold Event'],
+        )
+        sold, unsold = response.data
+        self.assertEqual(sold['tickets_sold'], 3)
+        self.assertEqual(sold['revenue'], '90.00')
+        self.assertEqual(unsold['tickets_sold'], 0)
+        self.assertEqual(unsold['revenue'], '0.00')
+
+    def test_non_organizer_is_forbidden(self):
+        self.client.force_authenticate(user=self.attendee)
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 403)

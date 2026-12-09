@@ -5,11 +5,17 @@ import { useAuth } from '../../hooks/useAuth'
 // If the user is not authenticated, they are redirected to /login.
 // The `replace` prop replaces the current history entry so the user
 // cannot press Back to get to the protected page without logging in.
-function ProtectedRoute({ children }) {
+// Pass `requiredRole` to also restrict the route to one role; logged-in
+// users with a different role are sent back to the home page.
+function ProtectedRoute({ children, requiredRole }) {
   const { user } = useAuth()
 
   if (!user) {
     return <Navigate to="/login" replace />
+  }
+
+  if (requiredRole && user.role !== requiredRole) {
+    return <Navigate to="/" replace />
   }
 
   return children
